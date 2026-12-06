@@ -24,12 +24,13 @@ import { weeklyPromoBasket } from "./lib/promoBasket";
 import { conditionKey, favNameFrom, favoriteOffers, favWords, historyMatches, matchesWords, offerMatches, type HistoryProduct } from "./lib/favorites";
 import { router } from "expo-router";
 import { useStore } from "./lib/store";
+import { offerEmoji } from "./lib/emoji";
+import { isBio } from "./lib/bio";
 import type { BrochureOffer } from "./lib/types";
 import type { TKey } from "./lib/i18n";
 import { chainColor, historyLine, Icon, OfferCard } from "./components";
 import {
   C,
-  CAT_EMOJI,
   Chip,
   money,
   productEmoji,
@@ -69,7 +70,7 @@ const CATS: {
   { id: "sweet", emoji: "🍫", label: "bcatSweet", full: "bcatSweet", a: [7] },
   {
     id: "pantry",
-    emoji: "🥫",
+    emoji: "🥨",
     label: "bcatPantryS",
     full: "bcatPantry",
     a: [8],
@@ -113,6 +114,8 @@ export function BrochureList({ header }: { header: React.ReactElement }) {
   const [q, setQ] = useState("");
   // по умолчанию — все храни; можно выбрать раздел или «Всички» (вкл. дом, животни, техника)
   const [cat, setCat] = useState<string>("food");
+  // «БИО»: только био- и органичные товары; сочетается с разделом и сетью
+  const [bio, setBio] = useState(false);
   const inCat = useMemo(() => {
     const c = CATS.find((x) => x.id === cat);
     return (o: BrochureOffer) => !c || c.id === "all" || c.a.includes(o.a ?? 0);
@@ -123,12 +126,23 @@ export function BrochureList({ header }: { header: React.ReactElement }) {
     () => visibleChains(bro, st.baseCity, st.excludedEiks),
     [bro, st.baseCity, st.excludedEiks],
   );
-  const active = useMemo(
+  const current = useMemo(
     () =>
       (bro?.offers ?? []).filter(
         (o) => visible[o.c] && offerStatus(o, today) !== "expired",
       ),
     [bro, visible, today],
+  );
+  const bioCount = useMemo(
+    () =>
+      current.filter(
+        (o) => (chain == null || o.c === chain) && inCat(o) && isBio(o.n, o.b),
+      ).length,
+    [current, chain, inCat],
+  );
+  const active = useMemo(
+    () => (bio ? current.filter((o) => isBio(o.n, o.b)) : current),
+    [current, bio],
   );
   // счётчики: сети — в выбранном разделе, разделы — в выбранной сети
   const counts = useMemo(() => {
@@ -172,10 +186,15 @@ export function BrochureList({ header }: { header: React.ReactElement }) {
     return historyMatches(
       st.historyProducts,
       favWords(q),
-      (p) => !!p.last && !p.now && (!chainName || p.ch === chainName) && inCat({ a: p.a } as BrochureOffer),
+      (p) =>
+        !!p.last &&
+        !p.now &&
+        (!chainName || p.ch === chainName) &&
+        inCat({ a: p.a } as BrochureOffer) &&
+        (!bio || isBio(p.n, p.b)),
       30,
     );
-  }, [q, st.historyProducts, chain, bro, inCat]);
+  }, [q, st.historyProducts, chain, bro, inCat, bio]);
 
   const filters = (
     <View style={{ gap: 8, marginBottom: 4 }}>
@@ -228,6 +247,16 @@ export function BrochureList({ header }: { header: React.ReactElement }) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 8 }}
           >
+            {(bio || bioCount > 0) && (
+              <Chip
+                label={`🌱 ${t("bioFilter")} · ${bioCount}`}
+                active={bio}
+                onPress={() => {
+                  setBio(!bio);
+                  track("brochure_bio_filter", { on: !bio });
+                }}
+              />
+            )}
             <Chip
               label={t("allChains")}
               active={chain == null}
@@ -301,7 +330,7 @@ function PastOffers({ items }: { items: HistoryProduct[] }) {
             style={{ backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 12, gap: 6 }}
           >
             <View style={[s.row, { gap: 10, alignItems: "flex-start" }]}>
-              <Text style={{ fontSize: 26 * k }}>{g ? productEmoji(g) : (CAT_EMOJI[p.a ?? 0] ?? "🏷️")}</Text>
+              <Text style={{ fontSize: 26 * k }}>{g ? productEmoji(g) : offerEmoji(undefined, p.a)}</Text>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontWeight: "700", fontSize: 15.5 * k, color: C.ink }}>{p.n}</Text>
                 <Text style={[s.muted, { fontSize: 13.5 * k }]}>{historyLine(p.last!, t, lang, { weeks: p.weeks })}</Text>
@@ -707,7 +736,7 @@ function OfferRow({ o, today }: { o: BrochureOffer; today: string }) {
     : undefined;
   const perKg = !!pin?.perKg;
   const group = o.g ? st.productById.get(o.g) : undefined;
-  const emoji = group ? productEmoji(group) : (CAT_EMOJI[o.a ?? 0] ?? "🏷️");
+  const emoji = group ? productEmoji(group) : offerEmoji(bro?.types[o.y], o.a);
   // проверка по КЗП: та же сеть и город, цена за эталонную фасовку группы
   const kc = kzpCheck(o, bro, st.city);
   const refSize = group

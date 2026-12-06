@@ -13,7 +13,6 @@ import { usePlan } from "../lib/usePlan";
 import {
   Button,
   C,
-  CAT_EMOJI,
   Card,
   money,
   productEmoji,
@@ -54,7 +53,7 @@ export default function PromosScreen() {
   const saving = r2(counted.reduce((sum, b) => sum + regular(b) - cost(b), 0));
   const emojiOf = (b: BasketItem) => {
     const p = st.productById.get(b.productId);
-    return p ? productEmoji(p) : (CAT_EMOJI[0] ?? "🏷️");
+    return p ? productEmoji(p) : (b.pin?.emoji ?? "🏷️");
   };
 
   const shop = () => {

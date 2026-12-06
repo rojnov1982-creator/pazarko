@@ -10,6 +10,7 @@ import type {
   DealTuple,
   PinnedOffer,
 } from "./types";
+import { offerEmoji } from "./emoji";
 
 const letters = (s: string) =>
   s
@@ -107,6 +108,7 @@ export function pinFromBrochure(
     to: o.t,
     card: o.k ? true : undefined,
     condition: o.w,
+    emoji: offerEmoji(bro.types[o.y], o.a),
   };
 }
 

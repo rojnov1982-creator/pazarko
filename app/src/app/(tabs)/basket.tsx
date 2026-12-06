@@ -613,7 +613,7 @@ function BasketRow({
               : unpriced
                 ? "📝"
                 : b.pin && !p
-                  ? "🏷️"
+                  ? (b.pin.emoji ?? "🏷️")
                   : productEmoji(p)
           }
           size={76}

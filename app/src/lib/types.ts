@@ -150,6 +150,8 @@ export interface PinnedOffer {
   card?: boolean;
   /** условие из брошюры (1+1, от суммы, не во всех магазинах) */
   condition?: string;
+  /** значок товара из брошюры (по виду товара), если он не сопоставлен с товаром КЗП */
+  emoji?: string;
 }
 
 export interface BasketItem {
