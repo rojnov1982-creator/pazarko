@@ -84,3 +84,35 @@ test("набор («1+1», «2+1», каса): цена и старая цена
   assert.equal(hist.p, 5.52);
   assert.equal(hist.u, "6.9/kg");
 });
+
+test("загрузка без ручных правок: обмен точек скрыт, «около 900 г кг» — цена за кг, купон без цены — процент", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bro-in-"));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bro-out-"));
+  const head = `${HEAD},price_per_unit_eur,note`;
+  const line = (o: Record<string, string>) => `${row(o)},${o.price_per_unit_eur ?? ""},${o.note ?? ""}`;
+  const week = { valid_from: "2026-12-21", valid_to: "2026-12-27", cat: "2" };
+  fs.writeFileSync(
+    path.join(dir, "test.csv"),
+    [
+      head,
+      line({ ...week, chain: "Lidl", product: "Нар Цена за бр.", price_eur: "0.01", effective_eur: "0.01", regular_eur: "1.89", mechanic: "card_app", condition: "с Lidl Plus: срещу 45 Lidl точки + 0.01 €", total_qty: "1", unit: "pcs" }),
+      line({ ...week, chain: "Kaufland", product: "K-CLASSIC Едам слайс 150 г", price_eur: "0.01", effective_eur: "0.01", mechanic: "card_app", condition: "XTRA продукт за 0,01 € срещу 220 XTRA точки", total_qty: "0.15", unit: "kg" }),
+      line({ ...week, chain: "Kaufland", product: "РАФТИС Кашкавал от краве мляко опаковка около 900 г кг", price_eur: "7.39", effective_eur: "7.39", mechanic: "price_only", total_qty: "0.9", unit: "kg", price_per_unit_eur: "8.211" }),
+      line({ ...week, chain: "Kaufland", product: "Банани Клас I кг", discount_calc_pct: "-33", mechanic: "card_app", condition: "XTRA купон" }),
+      line({ ...week, chain: "Kaufland", product: "Картофи 2 кг", price_eur: "1.98", effective_eur: "1.98", mechanic: "price_only", total_qty: "2", unit: "kg", price_per_unit_eur: "0.99" }),
+    ].join("\n"),
+  );
+  const script = path.resolve(__dirname, "../../data-pipeline/brochures.mjs");
+  execFileSync("node", [script, "--in", dir, "--out", out, "--today", "2026-12-22"], { stdio: "pipe" });
+  const res = JSON.parse(fs.readFileSync(path.join(out, "brochures.json"), "utf8"));
+  const names = res.offers.map((o: { n: string }) => o.n);
+  assert.ok(!names.includes("Нар Цена за бр."), "обмен Lidl точек не показываем");
+  assert.ok(!names.includes("K-CLASSIC Едам слайс 150 г"), "обмен XTRA точек не показываем");
+  const cheese = res.offers.find((o: { n: string }) => o.n.startsWith("РАФТИС"));
+  assert.equal(cheese.u, "7.39/kg");
+  const potatoes = res.offers.find((o: { n: string }) => o.n === "Картофи 2 кг");
+  assert.equal(potatoes.u, "0.99/kg", "обычная фасовка «2 кг» не трогается");
+  const bananas = res.offers.find((o: { n: string }) => o.n === "Банани Клас I кг");
+  assert.equal(bananas.p, undefined);
+  assert.match(bananas.m, /^pct_no_price/);
+});

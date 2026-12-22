@@ -70,6 +70,33 @@ function priceOf(r) {
   const u = num(r.price_per_unit_eur);
   return q && u && Math.abs(p / q - u) <= 0.015 + 0.012 * u ? p : e;
 }
+/**
+ * Обмен бонусных точек («115 Lidl точки + 0.01 €», «XTRA продукт за 0,01 € срещу 220 точки») — не цена:
+ * такая строка выглядела бы самой дешёвой за 1 цент. Не показываем её.
+ */
+const isPointsSwap = (r) => (num(r.price_eur) ?? num(r.effective_eur) ?? 1) <= 0.01 && /точк/i.test(`${r.condition ?? ""} ${r.note ?? ""}`);
+
+/**
+ * Правки разбора, которые раньше делались руками перед загрузкой:
+ * - Kaufland «Хек опаковка около 1,5 кг кг», «Кашкавал около 900 г кг»: последнее «кг» — цена за кг, а не за упаковку;
+ * - купон без цены, только процент («-50% на банани с XTRA»): механика pct_no_price, как у остальных таких строк.
+ */
+function normalizeRow(r) {
+  const name = (r.product ?? "").trim();
+  if ((r.unit ?? "").trim() === "kg" && /около\s+\d[\d.,]*\s*(г|кг)\s+кг$/i.test(name) && num(r.price_eur) != null) {
+    r.pack_count = "1";
+    r.unit_qty = "1";
+    r.total_qty = "1";
+    r.price_per_unit_eur = r.price_eur;
+  }
+  const mech = (r.mechanic ?? "").trim();
+  const noPrice = num(r.price_eur) == null && num(r.effective_eur) == null;
+  if (noPrice && !mech.includes("pct_no_price") && (num(r.discount_printed) ?? num(r.discount_calc_pct)) != null) {
+    r.mechanic = mech ? `pct_no_price+${mech}` : "pct_no_price";
+  }
+  return r;
+}
+
 /** Прежняя цена строки — только для ключей: идентификаторы предложений (закрепления в корзине) не меняются */
 const keyPrice = (r) => num(r.effective_eur) ?? num(r.price_eur);
 
@@ -81,7 +108,7 @@ const typeIdx = new Map();
 const idx = (m, v) => (m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
 const offers = [];
 const seen = new Set();
-const stats = { files: files.length, rows: 0, expired: 0, future: 0, noChain: 0, dup: 0, comparable: 0, broken: 0 };
+const stats = { files: files.length, rows: 0, expired: 0, future: 0, noChain: 0, dup: 0, comparable: 0, broken: 0, points: 0 };
 
 // История брошюр по месяцам: каждое предложение каждой недели (не только последнее — иначе будущая акция затирала бы
 // прошедшую), с ценой, обычной ценой и УСЛОВИЯМИ (механика, текст условия, «с карта»). Месяц — по дате начала акции.
@@ -128,8 +155,9 @@ function remember(r, chain, from, to) {
 
 for (const f of files) {
   const rows = parse(fs.readFileSync(path.join(dir, f), "utf8"), { columns: true, bom: true, skip_empty_lines: true, relax_column_count: true });
-  for (const r of rows) {
+  for (const raw of rows) {
     stats.rows++;
+    const r = normalizeRow(raw);
     const chain = (r.chain ?? "").trim();
     if (!CHAINS[chain]) {
       stats.noChain++;
@@ -138,6 +166,10 @@ for (const f of files) {
     // сбой разбора брошюры: вместо названия — обрывок ценника («€|бр. сирене»); такую строку не показываем
     if (/^\s*[€|]/.test(r.product ?? "")) {
       stats.broken++;
+      continue;
+    }
+    if (isPointsSwap(r)) {
+      stats.points++;
       continue;
     }
     const from = r.valid_from || r.brochure_from;
@@ -251,6 +283,6 @@ fs.writeFileSync(path.join(histDir, "index.json"), JSON.stringify({ v: 2, genera
 console.log(
   `Брошюры: файлов ${stats.files}, строк ${stats.rows} → предложений ${offers.length} ` +
     `(сравнимых с КЗП ${stats.comparable}; истекли ${stats.expired}, позже ${UPCOMING_DAYS} дн. ${stats.future}, ` +
-    `дубли ${stats.dup}, неизвестная сеть ${stats.noChain}, обрывки названий ${stats.broken}) → ${outDir}/brochures.json; ` +
+    `дубли ${stats.dup}, неизвестная сеть ${stats.noChain}, обрывки названий ${stats.broken}, обмен точек ${stats.points}) → ${outDir}/brochures.json; ` +
     `история: ${histTotal} предложений за ${months.length} мес. → history/`,
 );
